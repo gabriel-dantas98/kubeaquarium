@@ -118,6 +118,7 @@ figcaption { color: var(--text-dim); font-size: .95rem; margin-top: .8rem; text-
   padding: 0 1.2rem 1.2rem; transition: transform .2s ease, border-color .2s ease;
 }
 .card:hover { transform: translateY(-4px); border-color: rgba(110,195,244,.55); }
+.card img.fleet { object-fit: contain; background: #071f32; }
 .card img { display: block; width: calc(100% + 2.4rem); height: auto; aspect-ratio: 16 / 9; object-fit: cover; margin: 0 -1.2rem 1rem; border-bottom: 1px solid var(--line); }
 .card p { margin: 0; color: var(--text-dim); }
 .card.danger { border-color: rgba(248,113,113,.45); }

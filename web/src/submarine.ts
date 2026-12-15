@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildChimp, buildSquid, buildToaster, SalvageHull } from './scrapyard';
 
 // Docker-blue palette shared with the rest of the aquarium.
 const HULL_BLUE = 0x1d63ed;
@@ -9,6 +10,9 @@ export const SUBMARINE_MODELS = [
   { id: 'nautilus', name: 'Nautilus', description: 'Classic exploration hull', color: '#5b9bff' },
   { id: 'manta', name: 'Manta', description: 'Swept wings · cyan canopy', color: '#63edcf' },
   { id: 'atlas', name: 'Atlas', description: 'Twin pods · industrial frame', color: '#ffbc69' },
+  { id: 'prometoast', name: 'Prometoast', description: 'Hot metrics. Extra crispy.', color: '#ff9783' },
+  { id: 'argo-squid', name: 'Argo Squid', description: 'Six arms. Always in sync.', color: '#dcacff' },
+  { id: 'chaos-chimp', name: 'Chaos Chimp', description: 'Wind it up. What could go wrong?', color: '#ffcd63' },
 ] as const;
 export type SubmarineModelId = typeof SUBMARINE_MODELS[number]['id'];
 export function isSubmarineModel(value: unknown): value is SubmarineModelId {
@@ -38,7 +42,9 @@ export function setSubmarineModel(root: Cockpit, model: SubmarineModelId): void 
   root.rotors.length = 0;
   geometry.forEach(item => item.dispose());
   materials.forEach(item => item.dispose());
-  const hull = model === 'manta' ? buildManta() : model === 'atlas' ? buildAtlas() : buildNautilus();
+  const hull = builders[model]();
+  root.salvage = hull instanceof SalvageHull ? hull : undefined;
+  root.salvage?.animate(0, 0);
   hull.name = model;
   // A short-range deck light travels with the vessel so its silhouette remains
   // readable when the player turns away from the aquarium's world lighting.
@@ -49,7 +55,7 @@ export function setSubmarineModel(root: Cockpit, model: SubmarineModelId): void 
     if (object instanceof THREE.Group && object.name === 'rotor') root.rotors.push(object);
     if (!(object instanceof THREE.Mesh)) return;
     const material = object.material as THREE.MeshStandardMaterial;
-    if (material instanceof THREE.MeshStandardMaterial && material.emissive.getHex() === 0) {
+    if (material instanceof THREE.MeshStandardMaterial && !material.vertexColors && material.emissive.getHex() === 0) {
       material.emissive.copy(material.color);
       material.emissiveIntensity = .18;
     }
@@ -58,9 +64,15 @@ export function setSubmarineModel(root: Cockpit, model: SubmarineModelId): void 
   root.userData.model = model;
 }
 
+const builders = {
+  nautilus: buildNautilus, manta: buildManta, atlas: buildAtlas,
+  prometoast: buildToaster, 'argo-squid': buildSquid, 'chaos-chimp': buildChimp,
+} satisfies Record<SubmarineModelId, () => THREE.Group>;
+
 // The aft (+Z) face is the player's primary view of each vessel.
 export class Cockpit extends THREE.Group {
   readonly rotors: THREE.Group[] = [];
+  salvage?: SalvageHull;
 }
 
 function addDrive(hull: THREE.Group, x: number, y: number, z: number, radius: number, glow: THREE.Material) {

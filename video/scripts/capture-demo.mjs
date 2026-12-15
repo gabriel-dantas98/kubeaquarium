@@ -99,9 +99,9 @@ try {
   await page.waitForFunction(() => window.__kubeaquarium?.diveMode === true);
   await page.locator('#camera-settings summary').click();
   beat('fleet');
-  for (const model of ['nautilus', 'manta', 'atlas']) {
-    await page.locator('#submarine-model').selectOption(model);
-    await hold(1.3);
+  for (const model of ['nautilus', 'manta', 'atlas', 'prometoast', 'argo-squid', 'chaos-chimp']) {
+    await page.locator(`#submarine-model input[value="${model}"]`).check();
+    await hold(1.5);
   }
   await page.locator('#camera-settings summary').click();
   await page.locator('#overview-toggle').click();

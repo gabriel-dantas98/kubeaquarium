@@ -278,6 +278,7 @@ export class AquariumScene {
   }
   setReducedMotion(enabled: boolean) {
     this.reducedMotion = enabled;
+    if (enabled) this.submarine.salvage?.animate(0, 0);
     this.mat.uniforms.uReducedMotion.value = enabled ? 1 : 0;
     if (enabled) { this.flashStart = -1; this.flashMesh.visible = false; this.flashMat.opacity = 0; this.submarineKick = 0; }
   }
@@ -977,6 +978,7 @@ export class AquariumScene {
     this.animateSubmarine(dt);
     if (!this.reducedMotion) {
       const thrust = Math.min(1, this.cameraFrameDelta.length() / 16);
+      this.submarine.salvage?.animate(this.ocean.time.value, thrust);
       this.wakeDelay -= dt;
       for (const rotor of this.submarine.rotors) {
         rotor.rotation.z += dt * (2.4 + thrust * 9);

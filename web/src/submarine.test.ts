@@ -32,12 +32,29 @@ export function runSubmarineTests(): void {
     const size = new THREE.Box3().setFromObject(root.children[0]).getSize(new THREE.Vector3());
     assert(size.z > 1 && size.x > .5 && size.y > .1, 'All vessels have visible bounded geometry');
     assert(root.rotors.length === (model.id === 'nautilus' ? 1 : 2), 'Each drive supplies one wake origin');
+    if (root.salvage) {
+      const hull = root.salvage;
+      const pose = () => hull.children.map(part => {
+        part.updateMatrix();
+        return part.matrix.toArray().join(',');
+      }).join('|');
+      const still = pose();
+      hull.animate(.26, .8);
+      assert(pose() !== still, model.name + ' needs a distinct animation');
+      hull.animate(0, 0);
+      assert(pose() === still, 'Reduced motion restores the rest pose');
+      let calls = 0;
+      hull.traverse(obj => { if (obj instanceof THREE.Mesh) calls++; });
+      assert(calls <= 9, 'Scrap details must be batched');
+    }
     for (const rotor of root.rotors) {
       assert(root.getObjectById(rotor.id) === rotor, 'Only live rotors are animated');
       const aft = root.worldToLocal(rotor.getWorldPosition(new THREE.Vector3()));
-      assert(aft.z > .7, 'Wake starts behind the hull in cockpit space');
+      assert(aft.z > (root.salvage ? .65 : .7), 'Wake starts behind the hull in cockpit space');
     }
     widths.push(size.x);
   }
+  setSubmarineModel(root, 'nautilus');
+  assert(!root.salvage, 'Replacing a whimsical vessel drops its animation');
   assert(widths[1] > widths[2] && widths[2] > widths[0], 'Vessels have three distinguishable silhouettes');
 }

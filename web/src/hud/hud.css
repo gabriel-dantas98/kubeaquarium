@@ -769,7 +769,8 @@ body.attack .crosshair {
 }
 .navigation summary { list-style: none; }
 #camera-settings { position: relative; }
-.settings-panel { position: absolute; top: 38px; left: 0; width: 230px; padding: 16px; display: grid; gap: 14px; background: #071628; border: 1px solid var(--panel-border); border-radius: 10px; }
+.topbar:has(#camera-settings[open]) { z-index: 6; }
+.settings-panel { position: fixed; top: 55px; right: 16px; width: min(358px, 100vw - 32px); max-height: calc(100dvh - 68px); overflow-y: auto; padding: 16px; display: grid; gap: 14px; background: #071628; border: 1px solid var(--panel-border); border-radius: 10px; }
 .settings-panel label { display: block; }
 .settings-panel input[type=range] { width: 100%; }
 #recovery-panel { position: absolute; z-index: 4; right: 16px; top: 64px; width: 310px; max-height: 38vh; overflow: auto; }
@@ -788,3 +789,23 @@ body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::aft
 @media (max-width: 900px) { .topbar { flex-wrap: wrap; gap: 10px; } .navigation { order: 3; } .meta { gap: 8px; } #recovery-panel { top: 100px; width: 260px; } #demo-mission { width: 250px; bottom: 100px; } }
 #hud > #attack-frame { pointer-events: none; }
 .hint { position: absolute; }
+
+@media (max-width: 900px) {
+  .settings-panel { position: absolute; top: 100%; max-height: calc(100dvh - 124px); }
+  #camera-settings { position: static; }
+  .navigation { max-width: 100%; flex-wrap: wrap; }
+  .navigation button, .navigation summary { padding-inline: 7px; }
+}
+@media (max-width: 470px) {
+  .navigation { gap: 5px; font-size: 12px; }
+}
+@media (max-width: 360px) {
+  .navigation button, .navigation summary { padding-inline: 4px; }
+}
+@media (max-width: 650px) {
+  /* Keep the stern visible during a portrait dive. */
+  body.dive #demo-mission { top: 118px; bottom: auto; padding: 10px; width: min(320px, 100vw - 32px); }
+  body.dive #demo-mission p { font-size: 13px; margin: 6px 0; }
+  body.dive #recovery-panel { top: 240px; max-height: 21vh; }
+  #hud:has(#camera-settings[open]) #demo-mission { visibility: hidden; }
+}

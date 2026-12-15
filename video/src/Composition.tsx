@@ -11,7 +11,7 @@ const chapters: Record<string, { title: string; detail: string; section: number 
   overview: { title: "A living map of your cluster.", detail: "Whales are pods. Look for the largest workloads in each namespace bubble.", section: 0 },
   filter: { title: "One namespace. A clearer view.", detail: "Isolate a workload without losing your bearings.", section: 0 },
   radar: { title: "Find it on the radar.", detail: "Select a workload. Follow its position through the ocean.", section: 0 },
-  fleet: { title: "Choose your vessel.", detail: "Three vehicles. One ocean to explore.", section: 1 },
+  fleet: { title: "Choose your vessel.", detail: "Six submarines, including a toaster, a squid and a wind-up chimp.", section: 1 },
   inspect: { title: "Every whale has a story.", detail: "CPU and memory set its size. Each box represents one container.", section: 1 },
   dive: { title: "You have the helm.", detail: "Take the submarine down. Keep your selected pod in sight.", section: 1 },
   request: { title: "Request sent. Watch what follows.", detail: "Simulated termination accepted. Recovery is not yet confirmed.", section: 2 },

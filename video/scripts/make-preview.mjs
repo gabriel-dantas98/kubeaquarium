@@ -11,7 +11,7 @@ const time = name => {
   if (!beat) throw new Error('Missing video chapter: ' + name);
   return beat.at + offset;
 };
-const clips = [[0.7, 2.2], [time('overview') + 0.5, 2.4], [time('fleet') + 0.2, 3.4], [time('inspect') + 1.2, 2.4], [time('dive') + 0.3, 2], [time('ready') + 0.5, 2.8]];
+const clips = [[0.7, 2.2], [time('overview') + 0.5, 2.4], [time('fleet') + 4.55, 4.3], [time('inspect') + 1.2, 2.4], [time('dive') + 0.3, 2], [time('ready') + 0.5, 2.8]];
 const split = '[0:v]split=' + clips.length + clips.map((_, i) => '[s' + i + ']').join('') + ';';
 const trims = clips.map(([start, duration], i) => '[s' + i + ']trim=start=' + start + ':duration=' + duration + ',setpts=PTS-STARTPTS[c' + i + ']').join(';') + ';';
 const concat = clips.map((_, i) => '[c' + i + ']').join('') + 'concat=n=' + clips.length + ':v=1:a=0,fps=8,scale=720:-1:flags=lanczos,split[p][v];[p]palettegen=max_colors=128:stats_mode=diff[pal];[v][pal]paletteuse=dither=bayer:bayer_scale=3';

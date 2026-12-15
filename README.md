@@ -149,8 +149,25 @@ to look; use WASD to move and Space/Shift to rise or descend. The reticle stays 
 **Overview** or <kbd>O</kbd> frames the whole cluster. Escape closes the frontmost panel first.
 Typing in panels and losing window focus stop movement.
 
-**Vessel & camera** lets you choose Nautilus (classic hull), Manta (swept wings), or
-Atlas (twin pods). Your choice persists locally; all three share the same controls.
+Open **Vessel & camera** and pick a portrait. You can switch mid-dive without losing
+your position. All six submarines use the same controls, and the browser remembers
+your choice.
+
+![The six submarines, including the toaster, squid and wind-up chimp](docs/screenshots/fleet.png)
+
+The original fleet includes **Nautilus**, **Manta** and **Atlas**. The scrapyard adds
+three unofficial tributes to tools you might recognize.
+
+- **Chaos Chimp** has salvaged turbines for ears, a gold tooth and a crooked wind-up key.
+  Inspired by Netflix's [Chaos Monkey](https://github.com/Netflix/chaosmonkey).
+- **Prometoast** pops up slices with time series burned into them, a nod to
+  [Prometheus](https://prometheus.io/).
+- **Argo Squid** keeps six arms in sync, inspired by [Argo CD](https://argo-cd.readthedocs.io/).
+
+The references are purely visual. Picking a vessel never triggers a cluster operation.
+
+[Watch the scrapyard fleet in motion (8 seconds)](docs/video/scrapyard-fleet.mp4)
+
 Camera settings provide look sensitivity, vertical inversion and reduced motion. Reduced
 motion starts from your system preference and disables camera shake, inertia, status pulses
 and impact flashes. Sound is off by default; enable **Sound** to hear short interaction cues.

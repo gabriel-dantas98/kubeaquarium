@@ -27,9 +27,9 @@ try {
   await page.locator('#camera-settings summary').click();
   await page.locator('#reduce-motion').check();
   await page.locator('#camera-settings summary').click();
-  for (const model of ['nautilus', 'manta', 'atlas']) {
+  for (const model of ['nautilus', 'manta', 'atlas', 'prometoast', 'argo-squid', 'chaos-chimp']) {
     await page.locator('#camera-settings summary').click();
-    await page.locator('#submarine-model').selectOption(model);
+    await page.locator(`#submarine-model input[value="${model}"]`).check();
     await page.locator('#camera-settings summary').click();
     if ((await pose()).mode !== 'dive') await page.keyboard.press('f');
     const start = await pose();
@@ -55,7 +55,7 @@ try {
   }
   await page.reload();
   await page.waitForFunction(() => window.__kubeaquarium?.pods > 0);
-  assert.equal(await page.locator('#submarine-model').inputValue(), 'atlas', 'vehicle choice did not persist');
+  assert.equal(await page.locator('#submarine-model input:checked').inputValue(), 'chaos-chimp', 'vehicle choice did not persist');
   assertNoUnsafeNetwork(blocked);
   assert.deepEqual(errors, []);
 } finally {

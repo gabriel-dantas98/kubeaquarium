@@ -117,6 +117,15 @@ try {
       check(particle.pos.distanceTo(source) < .2, 'wake detached from rotor');
       check(scene.camera.worldToLocal(particle.pos.clone()).z < 0, 'wake spawned behind camera');
     }
+    scene.setSubmarineModel('chaos-chimp');
+    const key = scene.submarine.getObjectByName('clockwork');
+    const idle = key.rotation.clone();
+    scene.ocean.time.value = 1;
+    scene.updateSubmarine(.05);
+    check(!key.rotation.equals(idle), 'clockwork must turn while diving');
+    scene.setReducedMotion(true);
+    scene.updateSubmarine(.05);
+    check(key.rotation.equals(idle), 'reduced motion must stop the clockwork');
     canvas.remove();return {states};
   });
   assert.deepEqual(errors,[]);console.log('scene layout, state, focus and impact checks passed',result);

@@ -55,7 +55,7 @@ For visual or workflow changes:
 
 1. Test the affected behavior against the local simulated demo. For fleet and
    navigation changes, `video/scripts/check-playthrough.mjs` records actual
-   keyboard movement and steering for all three vessels and checks persistence.
+   keyboard movement and steering for all six vessels and checks persistence.
 2. Run `video/scripts/capture-visual.mjs` from the repository root with `DEMO_URL`
    set to the local demo. Inspect desktop and narrow captures.
 3. Follow the video capture/render steps, inspect the rendered frames and
@@ -92,3 +92,12 @@ detail and impact becomes explosion). The landing page uses the Portuguese MP4 a
 poster in `docs/assets/`. Check their subtitles against the new observed beats and
 retain the credited soundtrack. Refresh `docs/video/kubeaquarium-hero.gif` from
 the inspection and dive chapters. The README uses a separate montage.
+
+## Submarine portraits
+
+For a hull or paint change, start the local demo, set `DEMO_URL` as above and run
+`node video/scripts/capture-fleet.mjs` from the repository root before building.
+This renders the six actual cockpit models into `web/src/hud/fleet/*.webp` and
+`docs/screenshots/fleet.png`. Check the picker on narrow screens, then run the
+playthrough, static checks and video capture. Keep the landing page's Portuguese
+subtitle times aligned with the recorded fleet and inspection chapters.

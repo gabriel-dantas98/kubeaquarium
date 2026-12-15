@@ -32,17 +32,30 @@ try {
   await page.waitForFunction(() => window.__kubeaquarium?.pods > 0);
   assert.equal(new URL(page.url()).search, '', 'Demo must work without ?demo');
   const pods = await page.evaluate(() => window.__kubeaquarium.pods);
-  const models = ['nautilus', 'manta', 'atlas'];
-  assert.deepEqual(await page.locator('#submarine-model option').evaluateAll(options => options.map(option => option.value)), models);
+  const models = ['nautilus', 'manta', 'atlas', 'prometoast', 'argo-squid', 'chaos-chimp'];
+  assert.deepEqual(await page.locator('#submarine-model input').evaluateAll(options => options.map(option => option.value)), models);
 
   for (const model of models) {
     await page.locator('#camera-settings > summary').click();
-    await page.locator('#submarine-model').selectOption(model);
+    assert.equal(await page.locator('#submarine-model img').evaluateAll(images =>
+      images.filter(img => img.complete && img.naturalWidth > 0).length), models.length, 'Missing vessel portrait');
+    await page.locator(`#submarine-model input[value="${model}"]`).check();
     await page.waitForFunction(expected => window.__kubeaquarium.submarineDebug().model === expected, model);
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForFunction(() => window.__kubeaquarium?.pods > 0);
-    assert.equal(await page.locator('#submarine-model').inputValue(), model, `${model} selection must persist`);
+    assert.equal(await page.locator('#submarine-model input:checked').inputValue(), model, `${model} selection must persist`);
     assert.equal(await page.evaluate(() => window.__kubeaquarium.submarineDebug().model), model, `${model} hull must persist`);
+  }
+  await page.locator('#camera-settings > summary').click();
+  await page.locator('#submarine-model input:checked').press('ArrowRight');
+  assert.equal(await page.locator('#submarine-model input:checked').inputValue(), 'nautilus', 'Arrow keys cycle the fleet');
+  for (const [width, height] of [[320,568], [640,360], [390,844]]) {
+    await page.setViewportSize({ width, height });
+    const fits = await page.locator('.settings-panel').evaluate(panel => {
+      const r = panel.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && panel.scrollWidth <= panel.clientWidth;
+    });
+    assert.ok(fits, `Vessel picker clipped at ${width}x${height}`);
   }
   assert.deepEqual(apiRequests, [], 'Built demo must make no API HTTP requests');
   assert.deepEqual(sockets, [], 'Built demo must open no WebSocket connections');
