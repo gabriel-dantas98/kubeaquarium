@@ -9,7 +9,7 @@ function assert(value: unknown, message: string): asserts value {
 function operation(phase: RecoveryPhase, acceptedAt?: number): RecoveryOperation {
   const target: PodView = {
     uid: 'demo-mission-old', name: 'checkout-demo-old', namespace: 'bench-payments', node: 'demo-node-1',
-    phase: 'Running', ready: false, restartCount: 5, reason: 'CrashLoopBackOff', cpuMillis: 80,
+    phase: 'Running', ready: false, restartCount: 5, reason: 'CrashLoopBackOff', containerCount: 1, resourceSource: 'configured', cpuMillis: 80,
     memMib: 128, createdAt: '2026-09-10T12:00:00.000Z', deletionTimestamp: '',
     controller: { apiVersion: 'apps/v1', kind: 'ReplicaSet', name: 'checkout-demo', uid: 'demo-rs-checkout' },
   };

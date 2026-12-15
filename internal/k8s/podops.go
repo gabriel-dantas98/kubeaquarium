@@ -111,7 +111,7 @@ func PodContainers(ctx context.Context, cs kubernetes.Interface, ns, name string
 		return nil, err
 	}
 	out := make([]string, 0, len(p.Spec.Containers))
-	for _, c := range p.Spec.Containers {
+	for _, c := range workloadContainers(p) {
 		out = append(out, c.Name)
 	}
 	return out, nil

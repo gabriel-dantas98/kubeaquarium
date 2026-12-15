@@ -430,7 +430,10 @@ function flushPendingEvents() {
 
   const ns2idx = new Map<string, number>();
   if (needsFullReconcile) {
-    for (const p of store.pods.values()) scene.upsertPod(p, ns2idx);
+    for (const p of store.pods.values()) {
+      scene.upsertPod(p, ns2idx);
+      if (detail.isOpenFor(p.uid)) detail.show(p);
+    }
   } else {
     for (const uid of changedPods) {
       const p = store.pods.get(uid);

@@ -207,6 +207,7 @@ func runServer(args []string) {
 		os.Exit(1)
 	}
 	defer w.Stop()
+	go w.PollUsage(rootCtx)
 
 	staticFS, err := webassets.FS()
 	if err != nil {

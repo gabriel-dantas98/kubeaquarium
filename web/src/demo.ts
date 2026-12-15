@@ -140,12 +140,14 @@ export function demoYaml(p: PodView) {
     'spec:',
     `  nodeName: ${p.node}`,
     '  containers:',
-    '    - name: app',
-    '      image: ghcr.io/gabriel-dantas98/kubeaquarium-demo:latest',
-    '      resources:',
-    '        requests:',
-    `          cpu: ${p.cpuMillis}m`,
-    `          memory: ${p.memMib}Mi`,
+    ...demoContainers(p).flatMap((name, index) => [
+      `    - name: ${name}`,
+      '      image: ghcr.io/gabriel-dantas98/kubeaquarium-demo:latest',
+      '      resources:',
+      '        requests:',
+      `          cpu: ${share(p.cpuMillis, p.containerCount, index)}m`,
+      `          memory: ${share(p.memMib, p.containerCount, index)}Mi`,
+    ]),
     'status:',
     `  phase: ${p.phase}`,
     `  reason: ${p.reason || 'Ready'}`,
@@ -154,8 +156,13 @@ export function demoYaml(p: PodView) {
   ].join('\n');
 }
 
-export function demoContainers() {
-  return ['app', 'sidecar'];
+function share(total: number, count: number, index: number) {
+  return Math.floor(total / count) + Number(index < total % count);
+}
+
+export function demoContainers(p: PodView) {
+  const names = ['app', 'sidecar', 'metrics', 'proxy', 'logger'];
+  return Array.from({length: p.containerCount}, (_, i) => names[i] ?? `worker-${i}`);
 }
 
 export function demoLogs(p: PodView, container: string) {
@@ -171,7 +178,7 @@ export function demoLogs(p: PodView, container: string) {
 }
 
 function buildDemoPods(): PodView[] {
-  const pods: PodView[] = [{ uid: 'demo-mission-old', name: 'checkout-demo-old', namespace: 'bench-payments', node: 'demo-node-1', phase: 'Running', ready: false, restartCount: 5, reason: 'CrashLoopBackOff', cpuMillis: 80, memMib: 128, createdAt: new Date(Date.now() - 120000).toISOString(), deletionTimestamp: '', controller: { apiVersion: 'apps/v1', kind: 'ReplicaSet', name: 'checkout-demo', uid: 'demo-rs-checkout' } }];
+  const pods: PodView[] = [{ uid: 'demo-mission-old', name: 'checkout-demo-old', namespace: 'bench-payments', node: 'demo-node-1', phase: 'Running', ready: false, restartCount: 5, reason: 'CrashLoopBackOff', containerCount: 3, resourceSource: 'simulated', cpuMillis: 2000, memMib: 4096, createdAt: new Date(Date.now() - 120000).toISOString(), deletionTimestamp: '', controller: { apiVersion: 'apps/v1', kind: 'ReplicaSet', name: 'checkout-demo', uid: 'demo-rs-checkout' } }];
   let seq = 0;
   for (const [namespace, count] of namespaces) {
     for (let i = 0; i < count; i++) {
@@ -187,8 +194,10 @@ function buildDemoPods(): PodView[] {
         ready: !reason,
         restartCount: reason && !pending ? (seq % 6) + 1 : 0,
         reason: pending ? '' : reason,
-        cpuMillis: 40 + ((seq * 37) % 900),
-        memMib: 48 + ((seq * 53) % 1024),
+        containerCount: [1, 2, 1, 3, 1, 1, 2, 4, 1, 5, 2][seq % 11],
+        resourceSource: 'simulated',
+        cpuMillis: seq % 31 === 0 ? 8000 : 25 + ((seq * 37) % 550),
+        memMib: seq % 23 === 0 ? 8192 : 32 + ((seq * 53) % 768),
         createdAt: new Date(Date.now() - (seq + 1) * 97_000).toISOString(),
         deletionTimestamp: '',
         controller: { apiVersion: 'apps/v1', kind: 'ReplicaSet', name: pickName(namespace, i), uid: `demo-controller-${namespace}-${i}` },

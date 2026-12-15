@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -22,6 +23,8 @@ type PodView struct {
 	Ready             bool            `json:"ready"`
 	RestartCount      int32           `json:"restartCount"`
 	Reason            string          `json:"reason"`
+	ContainerCount    int             `json:"containerCount"`
+	ResourceSource    string          `json:"resourceSource"`
 	CPUMillis         int64           `json:"cpuMillis"`
 	MemMiB            int64           `json:"memMib"`
 	CreatedAt         string          `json:"createdAt"`
@@ -48,6 +51,7 @@ type Watcher struct {
 	stopCh    chan struct{}
 	out       chan Event
 	options   WatchOptions
+	usage     atomic.Pointer[usageSnapshot]
 }
 
 func NewWatcher(cs kubernetes.Interface) *Watcher {
@@ -115,13 +119,13 @@ func (w *Watcher) addPodEventHandler(podInformer cache.SharedIndexInformer) erro
 	_, err := podInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
 			if p, ok := obj.(*corev1.Pod); ok {
-				v := toView(p)
+				v := w.view(p)
 				w.send(Event{Type: "added", Pod: &v})
 			}
 		},
 		UpdateFunc: func(_, obj interface{}) {
 			if p, ok := obj.(*corev1.Pod); ok {
-				v := toView(p)
+				v := w.view(p)
 				w.send(Event{Type: "updated", Pod: &v})
 			}
 		},
@@ -149,7 +153,7 @@ func (w *Watcher) Snapshot() ([]PodView, error) {
 			return nil, err
 		}
 		for _, p := range pods {
-			out = append(out, toView(p))
+			out = append(out, w.view(p))
 		}
 	}
 	return out, nil
@@ -172,35 +176,20 @@ func (w *Watcher) send(e Event) {
 }
 
 func toView(p *corev1.Pod) PodView {
-	var cpu, mem int64
-	for _, c := range p.Spec.Containers {
-		if q, ok := c.Resources.Requests[corev1.ResourceCPU]; ok {
-			cpu += q.MilliValue()
-		}
-		if q, ok := c.Resources.Requests[corev1.ResourceMemory]; ok {
-			mem += q.Value() / (1024 * 1024)
-		}
+	containers := workloadContainers(p)
+	var cpu, memory int64
+	for _, c := range containers {
+		cpu += configured(c.Resources, corev1.ResourceCPU)
+		memory += configured(c.Resources, corev1.ResourceMemory)
 	}
-	// Fallback: if no requests, use limits
-	if cpu == 0 || mem == 0 {
-		for _, c := range p.Spec.Containers {
-			if cpu == 0 {
-				if q, ok := c.Resources.Limits[corev1.ResourceCPU]; ok {
-					cpu += q.MilliValue()
-				}
-			}
-			if mem == 0 {
-				if q, ok := c.Resources.Limits[corev1.ResourceMemory]; ok {
-					mem += q.Value() / (1024 * 1024)
-				}
-			}
+	// Pod-level budgets take precedence independently for CPU and memory.
+	if r := p.Spec.Resources; r != nil {
+		if n := configured(*r, corev1.ResourceCPU); n > 0 {
+			cpu = n
 		}
-	}
-	if cpu == 0 {
-		cpu = 10
-	}
-	if mem == 0 {
-		mem = 16
+		if n := configured(*r, corev1.ResourceMemory); n > 0 {
+			memory = n
+		}
 	}
 
 	ready := false
@@ -249,10 +238,40 @@ func toView(p *corev1.Pod) PodView {
 		Ready:             ready,
 		RestartCount:      restarts,
 		Reason:            reason,
+		ContainerCount:    len(containers),
+		ResourceSource:    "configured",
 		CPUMillis:         cpu,
-		MemMiB:            mem,
+		MemMiB:            mib(memory),
 		CreatedAt:         createdAt,
 		Controller:        controller,
 		DeletionTimestamp: deletionTimestamp,
 	}
+}
+
+// Count the long-lived workload, including native sidecars. One-shot init
+// containers and temporary debug sessions do not travel with the workload.
+func workloadContainers(p *corev1.Pod) []corev1.Container {
+	containers := p.Spec.Containers[:len(p.Spec.Containers):len(p.Spec.Containers)]
+	for _, c := range p.Spec.InitContainers {
+		if c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways {
+			containers = append(containers, c)
+		}
+	}
+	return containers
+}
+
+func configured(r corev1.ResourceRequirements, name corev1.ResourceName) int64 {
+	q := r.Requests[name]
+	if q.IsZero() {
+		q = r.Limits[name]
+	}
+	if name == corev1.ResourceCPU {
+		return q.MilliValue()
+	}
+	return q.Value()
+}
+
+func mib(bytes int64) int64 {
+	const unit = 1 << 20
+	return (bytes + unit - 1) / unit
 }

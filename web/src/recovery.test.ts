@@ -3,7 +3,7 @@ import type { PodView } from './types';
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 function pod(uid: string, owner = 'rs-1', ready = false, extra: Partial<PodView> = {}): PodView {
-  return { uid, name: uid, namespace: 'payments', node: 'node-1', phase: 'Running', ready, restartCount: 0, reason: '', cpuMillis: 10, memMib: 16, createdAt: '2026-09-10T12:00:00.000Z', deletionTimestamp: '', controller: { apiVersion: 'apps/v1', kind: 'ReplicaSet', name: 'api', uid: owner }, ...extra };
+  return { uid, name: uid, namespace: 'payments', node: 'node-1', phase: 'Running', ready, restartCount: 0, reason: '', containerCount: 1, resourceSource: 'configured', cpuMillis: 10, memMib: 16, createdAt: '2026-09-10T12:00:00.000Z', deletionTimestamp: '', controller: { apiVersion: 'apps/v1', kind: 'ReplicaSet', name: 'api', uid: owner }, ...extra };
 }
 function setup(target = pod('old'), pods: PodView[] = [target]) {
   let now = 100; const tracker = new RecoveryTracker(() => now); const operation = tracker.begin(target, pods);

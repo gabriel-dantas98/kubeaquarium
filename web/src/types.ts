@@ -10,6 +10,8 @@ export interface PodView {
   ready: boolean;
   restartCount: number;
   reason: string;
+  containerCount: number;
+  resourceSource: 'usage' | 'configured' | 'simulated';
   cpuMillis: number;
   memMib: number;
   createdAt: string;

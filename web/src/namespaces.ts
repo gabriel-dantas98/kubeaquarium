@@ -19,7 +19,10 @@ const CHANNEL_WIDTH = 14;
 export function resourceScale(cpuMillis: number, memMib: number): number {
   const cpu = Number.isFinite(cpuMillis) ? Math.max(0, cpuMillis) / 250 : 0;
   const memory = Number.isFinite(memMib) ? Math.max(0, memMib) / 256 : 0;
-  return THREE.MathUtils.clamp(0.55 + 0.85 * Math.log2(1 + Math.max(cpu, memory)), 0.55, 4.2);
+  // Sum the normalized signals so a busy CPU still matters on a memory-heavy
+  // pod. The square-root term preserves contrast beyond 4 GiB / 4 cores.
+  const load = (cpu + memory) / 2;
+  return Math.min(12, .55 + .7 * Math.log2(1 + load) + .36 * Math.sqrt(load));
 }
 
 /** Seeded organic islands; updates expand their existing bearings only when needed. */

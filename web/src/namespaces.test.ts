@@ -3,6 +3,9 @@ function assert(value: unknown, message: string): asserts value { if (!value) th
 export function runNamespaceTests() {
   assert(resourceScale(250, 0) === resourceScale(0, 256), 'CPU and memory have equivalent reference units');
   assert(resourceScale(10, 8) * 4 < resourceScale(2000, 4096), 'resource tiers differ visibly');
+  assert(resourceScale(8000, 16384) > 2 * resourceScale(1000, 1024), 'multi-core pods stand out');
+  assert(resourceScale(4000, 8192) > resourceScale(250, 8192), 'CPU still contributes with high memory');
+  assert(resourceScale(8000, 8192) > resourceScale(8000, 128), 'memory still contributes with high CPU');
   assert(resourceScale(NaN, -1) === .55, 'invalid resources remain finite');
   assert(radiusForCount(500) > radiusForCount(50), 'dense bubbles continue growing');
   assert(radiusForCount(10, 100) > radiusForCount(10, 10), 'large whales need more room');

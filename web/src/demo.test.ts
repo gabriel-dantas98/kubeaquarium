@@ -1,4 +1,4 @@
-import { DemoStream } from './demo';
+import { DemoStream, demoContainers, demoYaml } from './demo';
 import type { PodView, StreamEvent } from './types';
 
 function assert(value: unknown, message: string): asserts value {
@@ -56,6 +56,13 @@ export async function runDemoTests(): Promise<void> {
     const target = snapshot.pods.find(pod => pod.uid === 'demo-mission-old') as PodView;
     assert(target?.name === 'checkout-demo-old' && target.controller?.uid === 'demo-rs-checkout', 'mission target is fixed');
 
+    for (const pod of snapshot.pods) {
+      const yaml = demoYaml(pod);
+      assert(demoContainers(pod).length === pod.containerCount, 'log picker matches cargo');
+      assert(yaml.match(/- name:/g)?.length === pod.containerCount, 'YAML matches cargo');
+      const total = (re: RegExp) => [...yaml.matchAll(re)].reduce((sum, m) => sum + Number(m[1]), 0);
+      assert(total(/cpu: (\d+)m/g) === pod.cpuMillis && total(/memory: (\d+)Mi/g) === pod.memMib, 'requests sum to pod totals');
+    }
     const accepted = await stream.deletePod(target);
     assert(accepted.accepted && fetches === 0, 'simulated deletion does not fetch');
     await assertRejects(() => stream.deletePod(target), 'double delete is rejected');

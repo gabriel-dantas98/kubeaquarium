@@ -125,8 +125,12 @@ export class DetailPanel {
     setText('d-node', p.node || '—');
     setText('d-ready', p.ready ? 'yes' : 'no');
     setText('d-restarts', String(p.restartCount));
-    setText('d-cpu', `${p.cpuMillis}m`);
-    setText('d-mem', `${p.memMib} MiB`);
+    setText('d-count', String(p.containerCount));
+    setText('d-source', {usage: 'Measured usage', configured: 'Requests / limits', simulated: 'Simulated'}[p.resourceSource]);
+    const unknown = p.resourceSource === 'configured';
+    const cpu = p.cpuMillis / 1000;
+    setText('d-cpu', unknown && !cpu ? '—' : cpu >= 1 ? `${cpu} ${cpu === 1 ? 'core' : 'cores'}` : `${p.cpuMillis}m`);
+    setText('d-mem', unknown && !p.memMib ? '—' : p.memMib >= 1024 ? `${+(p.memMib / 1024).toFixed(2)} GiB` : `${p.memMib} MiB`);
     setText('d-created', p.createdAt);
   }
 
@@ -175,7 +179,7 @@ export class DetailPanel {
     sel.innerHTML = '<option value="">loading…</option>';
     try {
       const containers: string[] = isDemoMode
-        ? demoContainers()
+        ? demoContainers(p)
         : await (await fetch(`/api/pod/${p.namespace}/${p.name}/containers`)).json();
       sel.innerHTML = containers.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
       this.loaded.logs = true;

@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { createWater } from './water';
 import Stats from 'stats.js';
 import type { PodView } from './types';
-import { buildWhaleGeometry, buildWhaleMaterial } from './whale';
+import { Cargo, WhaleBatch, buildWhaleMaterial } from './whale';
 import { layoutNamespaces, buildBubble, placeInBubble, resourceScale, type NamespaceLayout, type NamespaceLayoutState } from './namespaces';
 import { FrameMetrics } from './frame-metrics';
 import { HybridCamera, type CameraPreferences } from './camera';
-import { buildSubmarineCockpit, setSubmarineModel, type SubmarineModelId } from './submarine';
+import { type Cockpit, buildSubmarineCockpit, setSubmarineModel, type SubmarineModelId } from './submarine';
 import type { Filter } from './hud/search';
 import { ALL } from './hud/search';
 import type { LabelTarget, NamespaceLabelTarget } from './hud/labels';
@@ -26,16 +27,18 @@ const COLORS = {
   crash:   new THREE.Color(0xf87171),
   succeed: new THREE.Color(0x4ade80),
   unknown: new THREE.Color(0x9ca3af),
-  hidden:  new THREE.Color(-1, -1, -1),
 };
 
 interface InstanceSlot {
-  index: number;
+  tint: THREE.Color;
+  state: number;
+  detailed: boolean;
   uid: string;
   name: string;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   baseScale: number;
+  containerCount: number;
   collisionRadius: number;
   namespace: string;
   phase: string;
@@ -87,12 +90,18 @@ export class AquariumScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
-  private clock = new THREE.Clock();
+  private previousFrame?: number;
   private stats: Stats;
   /** Set while the loop idles in `paused`; tells the loop to reset the stats meter on resume. */
   private statsStale = false;
   private mat: THREE.ShaderMaterial;
-  private mesh: THREE.InstancedMesh;
+  private cargo: Cargo;
+  private nearWhales: WhaleBatch;
+  private farWhales: WhaleBatch;
+  private viewProjection = new THREE.Matrix4();
+  private frustum = new THREE.Frustum();
+  private bounds = new THREE.Sphere();
+  private orientation = new THREE.Euler();
   private bubbleMesh: THREE.InstancedMesh;
   private projectileMesh: THREE.InstancedMesh;
   private fragmentMesh: THREE.InstancedMesh;
@@ -100,14 +109,13 @@ export class AquariumScene {
   private flashMat: THREE.MeshBasicMaterial;
   private flashStart = -1;
   private flashSize = 1;
-  private submarine: THREE.Group;
+  private ocean = createWater();
+  private submarine: Cockpit;
   private hybrid: HybridCamera;
 
   private slots = new Map<string, InstanceSlot>();
   /** namespace -> uids of slots in that bubble (for cheap per-bubble interaction). */
   private bubbleMembers = new Map<string, Set<string>>();
-  private freeIndices: number[] = [];
-  private nextIndex = 0;
 
   private bubbles = new Map<string, THREE.Group>();
   private layoutState: NamespaceLayoutState = { allocations: new Map() };
@@ -126,7 +134,7 @@ export class AquariumScene {
   private up = new THREE.Vector3(0, 1, 0);
   private prevCameraPos = new THREE.Vector3();
   private cameraFrameDelta = new THREE.Vector3();
-  private submarineBasePos = new THREE.Vector3(0, -0.94, -2.7);
+  private submarineBasePos = new THREE.Vector3();
   private submarineKick = 0;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -137,7 +145,7 @@ export class AquariumScene {
   private fragments: Particle[] = [];
   private projectiles: Projectile[] = [];
   private attackMode = false;
-  private nextBubbleAt = 0;
+  private wakeDelay = 0;
 
   onSelect?: (uid: string) => void;
   onAttackHit?: (uid: string) => void;
@@ -157,7 +165,7 @@ export class AquariumScene {
   private projVec = new THREE.Vector3();
 
   constructor(private canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
     this.pixelRatio = this.pixelRatioForLoad();
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -166,25 +174,7 @@ export class AquariumScene {
     this.scene.fog = new THREE.FogExp2(0x04101e, 0.012);
     this.scene.add(this.bubbleRoot);
 
-    const env = new THREE.Mesh(
-      new THREE.SphereGeometry(5000, 32, 24),
-      new THREE.ShaderMaterial({
-        side: THREE.BackSide,
-        depthWrite: false,
-        uniforms: {},
-        vertexShader: `varying vec3 vWorld; void main(){ vec4 w = modelMatrix * vec4(position,1.); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-        fragmentShader: `varying vec3 vWorld; void main(){ float t = clamp((vWorld.y + 100.0) / 220.0, 0.0, 1.0); vec3 top = vec3(0.05,0.18,0.32); vec3 bot = vec3(0.012,0.04,0.10); gl_FragColor = vec4(mix(bot, top, t), 1.0); }`,
-      }),
-    );
-    env.frustumCulled = false;
-    env.material.depthTest = false;
-    env.renderOrder = -1;
-    env.onBeforeRender = () => {
-      env.position.copy(this.camera.position);
-      env.scale.setScalar(this.camera.far / 10000);
-      env.updateMatrixWorld();
-    };
-    this.scene.add(env);
+    this.scene.add(this.ocean.water, this.ocean.motes);
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.2));
 
     this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 600);
@@ -197,21 +187,18 @@ export class AquariumScene {
     this.camera.add(new THREE.PointLight(0xfff4cf, 1.15, 8));
     this.hybrid = new HybridCamera(this.camera, canvas);
 
-    const geo = buildWhaleGeometry();
     this.mat = buildWhaleMaterial();
-    this.mesh = new THREE.InstancedMesh(geo, this.mat, MAX_INSTANCES);
-    this.mesh.count = 0;
-    this.mesh.frustumCulled = false;
-    const colors = new Float32Array(MAX_INSTANCES * 3);
-    this.mesh.geometry.setAttribute('instanceColor', new THREE.InstancedBufferAttribute(colors, 3));
-    this.mesh.geometry.setAttribute('instanceState', new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES), 1));
-    this.scene.add(this.mesh);
+    this.nearWhales = new WhaleBatch(this.mat, MAX_INSTANCES, 'near');
+    this.farWhales = new WhaleBatch(this.mat, MAX_INSTANCES, 'far');
+    this.cargo = new Cargo(this.mat, MAX_INSTANCES);
+    this.scene.add(this.nearWhales, this.farWhales, this.cargo);
 
     this.bubbleMesh = new THREE.InstancedMesh(
       new THREE.SphereGeometry(0.09, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xbdefff, transparent: true, opacity: 0.48, depthWrite: false }),
       MAX_BUBBLES,
     );
+    this.bubbleMesh.frustumCulled = false;
     this.bubbleMesh.count = 0;
     this.scene.add(this.bubbleMesh);
 
@@ -303,6 +290,7 @@ export class AquariumScene {
       direction: this.hybrid.direction.toArray(), blocked: this.hybrid.isInputBlocked };
   }
   getFrameMetrics() { return { ...this.frameMetrics.snapshot(), pixelRatio: this.pixelRatio,
+    near: this.nearWhales.count, far: this.farWhales.count,
     drawCalls: this.renderer.info.render.calls, geometries: this.renderer.info.memory.geometries,
     textures: this.renderer.info.memory.textures }; }
   getPodPosition(uid: string) {
@@ -342,8 +330,9 @@ export class AquariumScene {
       ns: s.namespace,
       name: s.name.slice(0, 24),
       pos: [Number(s.pos.x.toFixed(1)), Number(s.pos.y.toFixed(1)), Number(s.pos.z.toFixed(1))],
+      containerCount: s.containerCount,
       scale: Number(s.baseScale.toFixed(2)),
-      index: s.index,
+      uid: s.uid,
     }));
   }
 
@@ -442,15 +431,15 @@ export class AquariumScene {
 
     let slot = this.slots.get(p.uid);
     if (!slot) {
-      const idx = this.allocIndex();
-      if (idx < 0) return;
+      if (this.slots.size >= MAX_INSTANCES) return;
       const seed = hash(p.uid);
       const initialPos = placeInBubble(layout, p.uid, this.bubbleMembers.get(p.namespace)?.size ?? indexHint);
       const baseScale = this.scaleFor(p);
       slot = {
-        index: idx, uid: p.uid, name: p.name,
+        tint: new THREE.Color(), state: 0, detailed: false, uid: p.uid, name: p.name,
         pos: initialPos.clone(),
         vel: randomDirection(seed).multiplyScalar(0.6 + ((seed >>> 5) % 100) / 200),
+        containerCount: p.containerCount,
         baseScale,
         collisionRadius: baseScale * 1.0,
         namespace: p.namespace,
@@ -471,6 +460,7 @@ export class AquariumScene {
         slot.pos.copy(placeInBubble(layout, p.uid, indexHint));
       }
       slot.name = p.name;
+      slot.containerCount = p.containerCount;
       slot.baseScale = this.scaleFor(p);
       slot.collisionRadius = slot.baseScale * 1.0;
       slot.phase = p.phase; slot.reason = p.reason; slot.ready = p.ready;
@@ -483,9 +473,6 @@ export class AquariumScene {
 
     this.writeRenderColor(slot);
     this.writeInstanceState(slot);
-    this.mesh.count = Math.max(this.mesh.count, slot.index + 1);
-    (this.mesh.geometry.getAttribute('instanceColor') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    (this.mesh.geometry.getAttribute('instanceState') as THREE.InstancedBufferAttribute).needsUpdate = true;
   }
 
   /** Called by main.ts when the filter changes. */
@@ -499,7 +486,6 @@ export class AquariumScene {
       slot.matched = filter(p);
       this.writeRenderColor(slot);
     }
-    (this.mesh.geometry.getAttribute('instanceColor') as THREE.InstancedBufferAttribute).needsUpdate = true;
   }
 
   setFocused(uid: string | null) {
@@ -519,7 +505,6 @@ export class AquariumScene {
         this.writeRenderColor(s);
       }
     }
-    (this.mesh.geometry.getAttribute('instanceColor') as THREE.InstancedBufferAttribute).needsUpdate = true;
   }
 
   countMatched(): number {
@@ -574,7 +559,6 @@ export class AquariumScene {
     if (!slot || slot.marked) return;
     slot.marked = true;
     this.writeRenderColor(slot);
-    (this.mesh.geometry.getAttribute('instanceColor') as THREE.InstancedBufferAttribute).needsUpdate = true;
   }
 
   /** Delete request failed: revert the wounded tint, pod is still alive. */
@@ -583,7 +567,6 @@ export class AquariumScene {
     if (!slot || !slot.marked) return;
     slot.marked = false;
     this.writeRenderColor(slot);
-    (this.mesh.geometry.getAttribute('instanceColor') as THREE.InstancedBufferAttribute).needsUpdate = true;
   }
 
   private addToBubble(ns: string, uid: string) {
@@ -613,27 +596,23 @@ export class AquariumScene {
     }
   }
 
-  private allocIndex(): number {
-    if (this.freeIndices.length > 0) return this.freeIndices.pop()!;
-    if (this.nextIndex >= MAX_INSTANCES) return -1;
-    return this.nextIndex++;
-  }
-
   private pixelRatioForLoad(): number {
-    const dpr = window.devicePixelRatio || 1;
-    if (this.slots.size >= 2500 || this.fpsAvg < 28) return Math.min(1, dpr);
-    if (this.slots.size >= 1200 || this.fpsAvg < 42) return Math.min(1.25, dpr);
-    return Math.min(1.5, dpr);
+    const cap = this.slots.size >= 2500 ? 1 : this.slots.size >= 1200 ? 1.25 : 1.5;
+    return Math.min(window.devicePixelRatio || 1, cap);
   }
 
   private updateRendererQuality(now: number) {
     if (now < this.nextQualityCheckAt) return;
     this.nextQualityCheckAt = now + 1;
-    const next = this.pixelRatioForLoad();
-    if (Math.abs(next - this.pixelRatio) < 0.01) return;
+    const cap = this.pixelRatioForLoad();
+    // Leave room between thresholds so a resize doesn't trigger another one.
+    // Only the WebGL canvas scales, never the HUD or pointer coordinates.
+    let next = Math.min(cap, this.pixelRatio);
+    if (this.fpsAvg < 28) next = Math.min(cap, Math.max(.7, next - .2));
+    else if (this.fpsAvg > 52) next = Math.min(cap, next + .1);
+    if (Math.abs(next - this.pixelRatio) < .01) return;
     this.pixelRatio = next;
     this.renderer.setPixelRatio(next);
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
   }
 
   private scaleFor(p: PodView): number {
@@ -652,24 +631,14 @@ export class AquariumScene {
     }
   }
 
-  private writeColor(index: number, c: THREE.Color) {
-    const attr = this.mesh.geometry.getAttribute('instanceColor') as THREE.InstancedBufferAttribute;
-    const arr = attr.array as Float32Array;
-    arr[index * 3 + 0] = c.r;
-    arr[index * 3 + 1] = c.g;
-    arr[index * 3 + 2] = c.b;
-    attr.needsUpdate = true;
-  }
-
   private writeInstanceState(slot: InstanceSlot) {
     const status = statusForSlot(slot);
     const value = status.statusClass === 'err' ? 2 : status.status === 'Completed' ? 3 : status.statusClass === 'warn' ? 1 : 0;
-    (this.mesh.geometry.getAttribute('instanceState') as THREE.InstancedBufferAttribute).setX(slot.index, value);
+    slot.state = value;
   }
 
   /**
    * Compose the render color from baseColor + filter dim + focused brighten.
-   * Sentinel (-1, -1, -1) keeps "hidden" semantics for freed slots.
    */
   private writeRenderColor(slot: InstanceSlot) {
     const c = slot.baseColor;
@@ -707,21 +676,10 @@ export class AquariumScene {
       b = 0.25;
     }
 
-    const attr = this.mesh.geometry.getAttribute('instanceColor') as THREE.InstancedBufferAttribute;
-    const arr = attr.array as Float32Array;
-    arr[slot.index * 3 + 0] = r;
-    arr[slot.index * 3 + 1] = g;
-    arr[slot.index * 3 + 2] = b;
+    slot.tint.setRGB(r, g, b);
   }
 
   private freeSlot(slot: InstanceSlot) {
-    this.writeColor(slot.index, COLORS.hidden);
-    this.dummyMatrix.makeScale(0, 0, 0);
-    this.mesh.setMatrixAt(slot.index, this.dummyMatrix);
-    (this.mesh.geometry.getAttribute('instanceState') as THREE.InstancedBufferAttribute).setX(slot.index, 3);
-    (this.mesh.geometry.getAttribute('instanceState') as THREE.InstancedBufferAttribute).needsUpdate = true;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.freeIndices.push(slot.index);
     this.removeFromBubble(slot.namespace, slot.uid);
     this.slots.delete(slot.uid);
   }
@@ -737,6 +695,8 @@ export class AquariumScene {
     targets.length = 0;
     const w = window.innerWidth, h = window.innerHeight;
     const camPos = this.camera.position;
+    // Leave one projected body unit above the pod for its cargo.
+    const focalLength = .5 * h * this.camera.projectionMatrix.elements[5];
     const now=performance.now();
     if(now>=this.nextLabelRankAt){this.nextLabelRankAt=now+100;this.rankedLabelSlots=[...this.slots.values()].filter(s=>s.removingAt===undefined).sort((a,b)=>Number(b.uid===this.focusedUid)-Number(a.uid===this.focusedUid)||Number(this.filterActive&&b.matched)-Number(this.filterActive&&a.matched)||a.pos.distanceToSquared(camPos)-b.pos.distanceToSquared(camPos)||a.uid.localeCompare(b.uid)).slice(0,LIMIT)}
     for (const slot of this.rankedLabelSlots) {
@@ -762,7 +722,7 @@ export class AquariumScene {
         name: slot.name,
         namespace: slot.namespace,
         ...statusForSlot(slot),
-        screen: { x: sx, y: sy, depth: distSq, offsetY: slot.baseScale * 18 + 14 },
+        screen: { x: sx, y: sy, depth: distSq, offsetY: 10 + Math.min(h * .32, slot.baseScale * focalLength / Math.sqrt(distSq)) },
         matched: this.filterActive ? slot.matched : false,
         focused: slot.uid === this.focusedUid,
       });
@@ -1002,7 +962,6 @@ export class AquariumScene {
     if (!slot || this.reducedMotion) return;
     slot.hitFlashUntil = performance.now() / 1000 + 0.45;
     this.writeRenderColor(slot);
-    (this.mesh.geometry.getAttribute('instanceColor') as THREE.InstancedBufferAttribute).needsUpdate = true;
   }
 
   private updateSubmarine(dt: number) {
@@ -1016,23 +975,20 @@ export class AquariumScene {
     this.submarine.visible = true;
     this.resolveSubmarineCollisions();
     this.animateSubmarine(dt);
-    const now = performance.now() / 1000;
-    if (!this.reducedMotion && now >= this.nextBubbleAt) {
-      this.nextBubbleAt = now + 0.045;
-      this.updateDiveBasis();
-      const base = this.camera.position.clone()
-        .addScaledVector(this.forward, -1.45)
-        .addScaledVector(this.up, -0.45);
-      for (let i = 0; i < 2; i++) {
-        const jitter = this.right.clone().multiplyScalar((Math.random() - 0.5) * 0.55)
-          .addScaledVector(this.up, (Math.random() - 0.5) * 0.28);
-        this.addParticle(
-          base.clone().add(jitter),
-          this.forward.clone().multiplyScalar(-1.8 - Math.random() * 1.2).addScaledVector(this.up, 0.8 + Math.random() * 0.9),
-          1.1 + Math.random() * 0.7,
-          0.45 + Math.random() * 0.35,
-        );
+    if (!this.reducedMotion) {
+      const thrust = Math.min(1, this.cameraFrameDelta.length() / 16);
+      this.wakeDelay -= dt;
+      for (const rotor of this.submarine.rotors) {
+        rotor.rotation.z += dt * (2.4 + thrust * 9);
+        if (this.wakeDelay > 0) continue;
+        const origin = rotor.getWorldPosition(new THREE.Vector3());
+        origin.addScaledVector(this.right, (Math.random() - .5) * .13);
+        const velocity = this.forward.clone().multiplyScalar(-.6 - thrust)
+          .addScaledVector(this.up, .13 + Math.random() * .22)
+          .addScaledVector(this.right, (Math.random() - .5) * .56);
+        this.addParticle(origin, velocity, .46 + Math.random() * .24, .055 + Math.random() * .105);
       }
+      if (this.wakeDelay <= 0) this.wakeDelay = .12 - .08 * thrust;
     }
     this.updateParticles(dt);
   }
@@ -1267,8 +1223,15 @@ export class AquariumScene {
       if (slots.length === 0) continue;
 
       for (const s of slots) {
-        // Focused whale stays put — user is reading details.
-        if (s.uid === this.focusedUid || s.phase === 'Succeeded') { s.vel.set(0, 0, 0); continue; }
+        // Turn broadside to the inspection camera so every box is visible.
+        if (s.uid === this.focusedUid) {
+          const turn = this.reducedMotion ? 1 : Math.min(1, dt * TURN_SMOOTH);
+          s.yaw = lerpAngle(s.yaw, Math.PI / 2 - .29, turn);
+          s.pitch = THREE.MathUtils.lerp(s.pitch, 0, turn);
+          s.vel.set(0, 0, 0);
+          continue;
+        }
+        if (s.phase === 'Succeeded') { s.vel.set(0, 0, 0); continue; }
         force.set(0, 0, 0);
 
         // 1. Wander: smoothly drifting direction from a deterministic noise.
@@ -1396,13 +1359,13 @@ export class AquariumScene {
 
   start() {
     const loop = (timestamp: number) => {
-      if (document.hidden || this.paused) this.frameMetrics.reset();
-      else this.frameMetrics.record(timestamp);
-      if (this.paused) {
+      if (document.hidden || this.paused) {
+        this.frameMetrics.reset();
+        this.previousFrame = undefined;
         // Idle: don't draw or simulate. Frees the main thread for things like
         // CDP captureScreenshot which otherwise compete with rAF.
         this.statsStale = true;
-        setTimeout(loop, 50);
+        setTimeout(() => requestAnimationFrame(loop), 50);
         return;
       }
       if (this.statsStale) {
@@ -1412,13 +1375,20 @@ export class AquariumScene {
         this.resetStats();
       }
       this.stats.begin();
-      const dt = Math.min(0.1, this.clock.getDelta());
+      this.frameMetrics.record(timestamp);
+      if (this.previousFrame === undefined) this.nextQualityCheckAt = timestamp / 1000 + 1;
+      const elapsed = this.previousFrame === undefined ? 1 / 60 : (timestamp - this.previousFrame) / 1000;
+      this.previousFrame = timestamp;
+      const dt = Math.min(.1, elapsed);
+      // Smooth elapsed time before inversion. A short frame must not mask a stall.
+      if (elapsed > 0) this.fpsAvg = 1 / THREE.MathUtils.lerp(1 / this.fpsAvg, elapsed, .08);
       this.hybrid.update(dt);
       if (this.overview && this.hybrid.mode !== 'orbit') {
         this.overview = false;
         (this.scene.fog as THREE.FogExp2).density = .012;
       }
       this.mat.uniforms.uTime.value += dt;
+      if (!this.reducedMotion) this.ocean.time.value += dt;
 
       this.updateSubmarine(dt);
       this.simulate(dt);
@@ -1426,56 +1396,51 @@ export class AquariumScene {
       this.updateExplosionFx(dt);
 
       const now = performance.now() / 1000;
-      this.updateRendererQuality(now);
+      this.updateRendererQuality(timestamp / 1000);
       const toFree: InstanceSlot[] = [];
-      let colorDirty = false;
+      this.camera.updateMatrixWorld();
+      this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+      this.frustum.setFromProjectionMatrix(this.viewProjection);
+      const focalLength = .5 * window.innerHeight * this.camera.projectionMatrix.elements[5];
+      this.nearWhales.count = this.farWhales.count = 0;
+      this.cargo.reset();
 
       for (const slot of this.slots.values()) {
         if (slot.hitFlashUntil) {
           const expired = now >= slot.hitFlashUntil;
           this.writeRenderColor(slot);
-          colorDirty = true;
           if (expired) slot.hitFlashUntil = undefined;
         }
+        let scale = slot.baseScale;
+        this.dummyPos.copy(slot.pos);
         if (slot.killedAt !== undefined) {
-          // Missile kill: pop up to ~1.15x, then shrink to 0 (~250ms total).
           const t = (now - slot.killedAt) / KILL_POP_DURATION;
           if (t >= 1) { toFree.push(slot); continue; }
-          const s = slot.baseScale * (t < 0.35
-            ? 1 + (t / 0.35) * 0.15
-            : 1.15 * (1 - (t - 0.35) / 0.65));
-          this.dummyPos.copy(slot.pos);
-          this.dummyQuat.setFromEuler(new THREE.Euler(slot.pitch, slot.yaw - Math.PI / 2, 0, 'YXZ'));
-          this.dummyScale.setScalar(Math.max(0, s));
-          this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
-          this.mesh.setMatrixAt(slot.index, this.dummyMatrix);
+          scale *= t < .35 ? 1 + t / .35 * .15 : 1.15 * (1 - (t - .35) / .65);
         } else if (slot.removingAt !== undefined) {
           const t = (now - slot.removingAt) / 1.5;
           if (t >= 1) { toFree.push(slot); continue; }
-          const s = slot.baseScale * (1 - t);
-          this.dummyPos.copy(slot.pos);
+          scale *= 1 - t;
           this.dummyPos.y -= t * 1.4;
-          this.dummyQuat.setFromEuler(new THREE.Euler(slot.pitch, slot.yaw, 0, 'YXZ'));
-          this.dummyScale.set(s, s, s);
-          this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
-          this.mesh.setMatrixAt(slot.index, this.dummyMatrix);
-        } else {
-          this.dummyPos.copy(slot.pos);
-          // The whale geometry's "forward" axis is +X. We rotate it so that
-          // yaw rotates around Y, then apply pitch. Build via Euler 'YXZ':
-          //   yaw  -> rotate around Y  (so +X faces direction of motion)
-          //   pitch -> rotate around X  (head up/down)
-          // We need to align the +X-forward whale to the velocity direction
-          // (which we encoded as yaw=atan2(vx, vz) so that yaw=0 → +Z forward).
-          // To make +X face +Z (yaw=0), pre-rotate by -π/2.
-          this.dummyQuat.setFromEuler(new THREE.Euler(slot.pitch, slot.yaw - Math.PI / 2, 0, 'YXZ'));
-          this.dummyScale.setScalar(slot.baseScale);
-          this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
-          this.mesh.setMatrixAt(slot.index, this.dummyMatrix);
         }
+
+        this.bounds.set(this.dummyPos, scale * 1.5);
+        if (!this.frustum.intersectsSphere(this.bounds)) continue;
+        const distance = this.dummyPos.distanceTo(this.camera.position);
+        // Hysteresis prevents flicker when a whale swims along the boundary.
+        slot.detailed = slot.uid === this.focusedUid ||
+          scale * focalLength > distance * (slot.detailed ? 10 : 13);
+        const batch = slot.detailed ? this.nearWhales : this.farWhales;
+        this.orientation.set(slot.pitch, slot.yaw - Math.PI / 2, 0, 'YXZ');
+        this.dummyQuat.setFromEuler(this.orientation);
+        this.dummyScale.setScalar(scale);
+        this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
+        batch.append(this.dummyMatrix, slot.tint, slot.state, slot.wanderSeed);
+        this.cargo.append(this.dummyMatrix, slot.containerCount, slot.tint, slot.state, slot.wanderSeed);
       }
-      this.mesh.instanceMatrix.needsUpdate = true;
-      if (colorDirty) (this.mesh.geometry.getAttribute('instanceColor') as THREE.InstancedBufferAttribute).needsUpdate = true;
+      this.nearWhales.upload();
+      this.farWhales.upload();
+      this.cargo.upload();
 
       if (toFree.length) for (const s of toFree) this.freeSlot(s);
 
@@ -1483,8 +1448,6 @@ export class AquariumScene {
 
       this.renderer.render(this.scene, this.camera);
       this.stats.end();
-      const fpsNow = 1 / Math.max(0.001, dt);
-      this.fpsAvg = this.fpsAvg * 0.92 + fpsNow * 0.08;
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);

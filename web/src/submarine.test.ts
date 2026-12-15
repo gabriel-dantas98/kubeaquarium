@@ -27,8 +27,16 @@ export function runSubmarineTests(): void {
     assert(root.children.length === 1 && root.children[0].name === model.id, 'Only selected hull remains');
     assert(root.userData.model === model.id, 'Model is exposed to scene debug');
     assert(root.position.equals(position) && root.rotation.equals(rotation), 'Selection preserves flight pose');
+    // Measure every hull with the same camera-space transform, including the first.
+    root.updateMatrixWorld(true);
     const size = new THREE.Box3().setFromObject(root.children[0]).getSize(new THREE.Vector3());
     assert(size.z > 1 && size.x > .5 && size.y > .1, 'All vessels have visible bounded geometry');
+    assert(root.rotors.length === (model.id === 'nautilus' ? 1 : 2), 'Each drive supplies one wake origin');
+    for (const rotor of root.rotors) {
+      assert(root.getObjectById(rotor.id) === rotor, 'Only live rotors are animated');
+      const aft = root.worldToLocal(rotor.getWorldPosition(new THREE.Vector3()));
+      assert(aft.z > .7, 'Wake starts behind the hull in cockpit space');
+    }
     widths.push(size.x);
   }
   assert(widths[1] > widths[2] && widths[2] > widths[0], 'Vessels have three distinguishable silhouettes');
