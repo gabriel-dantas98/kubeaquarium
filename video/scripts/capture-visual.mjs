@@ -33,19 +33,34 @@ for (const size of sizes) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__kubeaquarium?.pods > 0);
     await page.waitForFunction(() => document.querySelectorAll('.namespace-label.visible').length > 0);
+    await page.addStyleTag({ content: '#stats-container { display: none !important; }' });
     await page.waitForTimeout(300);
     const shot = async (stage, reduced = false) => {
       const file = path.join(output, name(size, stage, reduced));
+      if (stage === 'focus' || stage === 'dive') {
+        // Camera time is capped per frame. Wait for the actual pose and a
+        // painted frame, including the instant reduced-motion transition.
+        await page.waitForFunction(stage => {
+          const app = window.__kubeaquarium;
+          return stage === 'focus'
+            ? app.navigationDebug().mode === 'orbit' && document.querySelector('#detail:not(.hidden)')
+            : app.submarineDebug().visible;
+        }, stage);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      }
       await page.evaluate(() => window.__kubeaquarium?.pause?.());
+      // The recovery card can open between RAF callbacks. Let the label layer
+      // see its bounds once while the impact itself stays frozen.
+      if (stage === 'impact') await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
       const labelsNonIntersecting = await labelsDoNotIntersect(page);
       if (!labelsNonIntersecting) throw new Error(`Visible labels overlap during ${stage}`);
       await page.screenshot({ path: file });
       await page.evaluate(() => window.__kubeaquarium?.resume?.());
-      manifest.captures.push({ file, stage, size, reduced, labelsNonIntersecting });
+      manifest.captures.push({ file: path.relative(process.cwd(), file), stage, size, reduced, labelsNonIntersecting });
     };
     await shot('overview');
     await page.keyboard.press('/'); await page.locator('#search-input').fill('ns:bench-payments'); await page.waitForFunction(() => window.__kubeaquarium?.matched > 0); await settle(page, '#search', .99); await shot('filter'); await page.keyboard.press('Escape'); await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('#search')).opacity) <= .01);
-    await page.keyboard.press('ControlOrMeta+k'); await page.locator('#radar-input').fill('checkout'); await settle(page, '#radar', .99); await shot('radar'); await page.keyboard.press('Enter'); await page.waitForTimeout(950); await shot('focus'); await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+k'); await page.locator('#radar-input').fill('checkout'); await settle(page, '#radar', .99); await shot('radar'); await page.keyboard.press('Enter'); await shot('focus'); await page.keyboard.press('Escape');
     const mission = page.locator('#demo-mission');
     await mission.getByRole('button', { name: 'Find pod' }).click();
     await mission.getByRole('button', { name: 'Inspect failure' }).click();

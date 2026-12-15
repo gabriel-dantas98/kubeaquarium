@@ -72,9 +72,10 @@
         <article class="card">
           <img src="screenshots/visual-feedback/1600x900-overview.png" alt="Overview of the aquarium: namespace bubbles full of blue and red whales" loading="lazy" width="1600" height="900">
           <h3>Namespaces as bubbles, pods as whales</h3>
-          <p>Each namespace is a rim-lit bubble sized by pod count and whale volume. Each pod is a Docker whale; its size maps
-            requested CPU and memory (or limits), not live usage. Color is status: blue running, red and jittering on
-            CrashLoopBackOff / ImagePullBackOff / Error, green for Succeeded.</p>
+          <p>Each namespace is a rim-lit bubble sized by pod count and whale volume. Each box on a whale is one container, including sidecars.
+            CPU and memory determine size. The panel shows whether values come from measured usage or configured requests and limits.
+            Running whales are blue. They turn red and jitter on
+            CrashLoopBackOff, ImagePullBackOff or Error. Completed pods turn green.</p>
         </article>
         <article class="card">
           <img src="screenshots/visual-feedback/1600x900-filter.png" alt="Filter bar with non-matching whales dimmed" loading="lazy" width="1600" height="900">
@@ -93,7 +94,7 @@
         <article class="card">
           <img src="screenshots/visual-feedback/1600x900-focus.png" alt="Detail panel open for a selected pod" loading="lazy" width="1600" height="900">
           <h3>Pod detail panel</h3>
-          <p>Click a whale and it freezes and opens its dossier: <strong>Overview</strong> (node, ready, restarts, requests, age),
+          <p>Click a whale for a side view and its dossier. <strong>Overview</strong> (node, readiness, restarts, containers, CPU, memory and data source),
             <strong>Events</strong>, <strong>YAML</strong> (without <code>managedFields</code>) and live-streaming
             <strong>Logs</strong> with a container picker.</p>
         </article>
@@ -115,7 +116,7 @@
       <ul class="extras">
         <li><strong>Demo mode</strong> — <code>?demo</code> swaps the cluster for synthetic in-browser data with a guided, skippable “SIMULATED” mission.</li>
         <li><strong>Server-side narrowing</strong> — <code>--namespace</code> and <code>--label-selector</code> filter at the informer, so big clusters only send what you asked for.</li>
-        <li><strong>One draw call</strong> — all whales live in one <code>InstancedMesh</code>, with boids, adaptive resolution and pooled effects.</li>
+        <li><strong>Instanced rendering</strong> — nearby whales, distant whales and cargo render in batches, with boids, adaptive resolution and pooled effects.</li>
       </ul>
     </section>
 

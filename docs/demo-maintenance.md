@@ -78,3 +78,17 @@ Regenerate it with `node video/scripts/make-social-preview.mjs` from the reposit
 root. This reuses the launch artwork and bundled font. Review the image, rebuild
 both outputs, and check the deployed HTML and image URL after Pages completes.
 Include this card in media-freshness reviews when branding or share copy changes.
+
+## Resource and cargo visuals
+
+Run `node video/scripts/capture-scale.mjs` from the project root against the same local
+`DEMO_URL`. It renders the actual whale and cargo meshes with a shared perspective
+camera into `docs/screenshots/whale-scale.png`. The inspection camera normally adjusts
+its distance to each whale, so use this image to check size differences.
+
+After a scene change, also refresh `docs/screenshot.png` from the desktop overview
+and the six JPEGs in `docs/screenshots/` from the 1600×900 captures (focus becomes
+detail and impact becomes explosion). The landing page uses the Portuguese MP4 and
+poster in `docs/assets/`. Check their subtitles against the new observed beats and
+retain the credited soundtrack. Refresh `docs/video/kubeaquarium-hero.gif` from
+the inspection and dive chapters. The README uses a separate montage.

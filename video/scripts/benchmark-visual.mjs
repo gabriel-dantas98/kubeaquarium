@@ -40,7 +40,7 @@ const podsFor = count => Array.from({ length: count }, (_, index) => ({
   ready: index % 10 !== 0,
   restartCount: index % 10 === 0 ? 7 : 0,
   reason: index % 10 === 0 ? 'CrashLoopBackOff' : '',
-  cpuMillis: 100,
+  containerCount: index % 4 + 1, resourceSource: 'configured', cpuMillis: 100,
   memMib: 128,
   createdAt: '2026-09-14T00:00:00.000Z',
   controller: { apiVersion: 'apps/v1', kind: 'ReplicaSet', name: `worker-${index % 8}`, uid: `rs-${index % 8}` },

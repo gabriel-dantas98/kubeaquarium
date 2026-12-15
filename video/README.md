@@ -21,6 +21,11 @@ pnpm still
 pnpm preview
 ```
 
+Capture requires Chromium and FFmpeg with VP9 support. Playwright advances the demo clock
+one output frame at a time, captures the actual browser image, and encodes the frames at the
+rate in `timing.json`. The resulting movie shows the simulation timeline. Use the visual
+benchmark for real-time performance measurements.
+
 Capture writes `public/kubeaquarium-footage.webm` and `public/kubeaquarium-beats.json`. The Remotion composition reads the captured beats and uses a 3.5-second opening, trims the loading frames, and ends three seconds after the final beat at 30 FPS. Rendering creates `../docs/video/kubeaquarium-demo.mp4`; the still creates `../docs/video/kubeaquarium-demo-poster.png` one second after the captured `ready` beat. The poster script derives its frame from the capture timestamps, so a changed playthrough duration does not leave the poster on the wrong chapter.
 
 The final video is 1440×940, framing the 1280×720 recording with a header and a separate caption/chapter strip. The opening, namespace filter, radar, vehicle selection, pod inspection, submarine and observed recovery are driven by actual captured beats. Review the poster and frames from radar, inspection and Ready before publishing.

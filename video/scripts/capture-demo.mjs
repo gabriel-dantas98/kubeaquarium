@@ -1,10 +1,12 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, copyFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 import { assertNoUnsafeNetwork, blockUnsafeNetwork, requireDemoUrl, verifyApiWebSocketBlocked } from "./recovery-demo.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
-const rawDir = path.join(root, "public", "raw");
+const { fps } = JSON.parse(await readFile(path.join(root, "timing.json"), "utf8"));
 const output = path.join(root, "public", "kubeaquarium-footage.webm");
 const beatsFile = path.join(root, "public", "kubeaquarium-beats.json");
 const url = requireDemoUrl();
@@ -13,27 +15,50 @@ const H = 720;
 const timeout = 10_000;
 const expectedController = { uid: "demo-rs-checkout", kind: "ReplicaSet", name: "checkout-demo" };
 
-await mkdir(rawDir, { recursive: true });
-const browser = await chromium.launch({ headless: true, args: ["--enable-gpu", "--use-angle=metal", "--ignore-gpu-blocklist"] });
-const context = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir: rawDir, size: { width: W, height: H } } });
-const page = await context.newPage();
-const recordedVideo = page.video();
-if (!recordedVideo) throw new Error("Playwright did not create a video recorder");
-const recordedPath = await recordedVideo.path();
+const rawDir = await mkdtemp(path.join(tmpdir(), "aquarium-frames-"));
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage({ viewport: { width: W, height: H } });
+const session = await page.context().newCDPSession(page);
+const start = new Date();
+await page.clock.install({ time: start });
+await page.clock.pauseAt(new Date(start.getTime() + 1000));
+
+// Advance the actual app by one output frame, even on a slow software GPU.
+// Capture the HUD and WebGL together. Rounding the absolute time prevents
+// fractional milliseconds from accumulating over the length of the film.
+let frame = 0;
+const timeAt = index => Math.round(index * 1000 / fps);
+async function capture() {
+  await page.clock.fastForward(timeAt(frame + 1) - timeAt(frame));
+  const { data } = await session.send("Page.captureScreenshot", { format: "jpeg", quality: 96 });
+  await writeFile(path.join(rawDir, frame + ".jpg"), data, "base64");
+  frame++;
+}
+async function hold(seconds) {
+  for (let i = 0; i < Math.round(seconds * fps); i++) await capture();
+}
+async function until(predicate, description) {
+  for (let i = 0; i < fps * timeout / 1000; i++) {
+    if (await predicate()) return;
+    await capture();
+  }
+  throw new Error("Timed out waiting for " + description);
+}
+
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
 const violations = await blockUnsafeNetwork(page);
 const beats = [];
-const startedAt = Date.now();
+
 const beat = (name) => {
-  const at = Number(((Date.now() - startedAt) / 1000).toFixed(2));
+  const at = frame / fps;
   beats.push({ name, at });
   console.log(`[beat +${at.toFixed(1)}s] ${name}`);
 };
 
 async function waitForPhase(phase) {
   const card = page.locator(`[data-operation-phase="${phase}"][data-target-uid="demo-mission-old"]`);
-  await card.waitFor({ state: "visible", timeout });
+  await until(() => card.isVisible(), phase);
   return card;
 }
 
@@ -41,28 +66,33 @@ try {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   const mission = page.locator("#demo-mission");
   await mission.getByText("SIMULATED · No cluster changes", { exact: true }).waitFor({ state: "visible", timeout });
-  await page.waitForFunction(() => window.__kubeaquarium?.pods > 0, null, { timeout });
+  await page.clock.runFor(300);
+  await until(() => page.evaluate(() => window.__kubeaquarium?.pods > 0), "initial pods");
   await page.addStyleTag({ content: "#stats-container { display: none !important; }" });
-  await page.waitForFunction(() => document.querySelectorAll('.namespace-label.visible').length > 0);
+  await until(() => page.locator('.namespace-label.visible').first().isVisible(), 'namespace labels');
   beat("overview");
-  await page.waitForTimeout(1_500);
+  await hold(1);
   await page.mouse.move(900, 400);
   await page.mouse.down();
-  await page.mouse.move(770, 440, { steps: 40 });
+  for (let i = 1; i <= 3 * fps; i++) {
+    const t = (1 - Math.cos(Math.PI * i / (3 * fps))) / 2;
+    await page.mouse.move(900 - 170 * t, 400 + 55 * t);
+    await capture();
+  }
   await page.mouse.up();
-  await page.waitForTimeout(2_000);
+  await hold(.5);
 
   await page.keyboard.press('/');
   await page.locator('#search-input').fill('ns:bench-payments');
   await page.waitForFunction(() => window.__kubeaquarium?.matched > 0);
   beat('filter');
-  await page.waitForTimeout(3_500);
+  await hold(3);
   await page.keyboard.press('Escape');
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('#radar-input').fill('checkout');
   await page.waitForFunction(() => getComputedStyle(document.getElementById('radar')).opacity === '1');
   beat('radar');
-  await page.waitForTimeout(3_500);
+  await hold(3);
   await page.keyboard.press('Escape');
 
   await page.keyboard.press('f');
@@ -71,7 +101,7 @@ try {
   beat('fleet');
   for (const model of ['nautilus', 'manta', 'atlas']) {
     await page.locator('#submarine-model').selectOption(model);
-    await page.waitForTimeout(1_200);
+    await hold(1.3);
   }
   await page.locator('#camera-settings summary').click();
   await page.locator('#overview-toggle').click();
@@ -81,13 +111,18 @@ try {
   await mission.getByRole("button", { name: "Inspect failure" }).click();
   await page.locator("#demo-mission[data-mission-step=fire]").waitFor({ state: "visible", timeout });
   beat("inspect");
-  await page.waitForTimeout(4_500);
+  await hold(4);
+  if (await page.locator('#d-count').textContent() !== '3' ||
+      await page.locator('#d-cpu').textContent() !== '2 cores' ||
+      await page.locator('#d-mem').textContent() !== '4 GiB') {
+    throw new Error("Unexpected resources or cargo for the simulated checkout pod");
+  }
 
   // The local demo URL and visible simulation badge were confirmed before attack input.
   await mission.getByRole("button", { name: "Prepare submarine" }).click();
-  await page.waitForFunction(() => window.__kubeaquarium?.diveMode === true, null, { timeout });
+  await until(() => page.evaluate(() => window.__kubeaquarium?.diveMode === true), "dive");
   beat("dive");
-  await page.waitForTimeout(2_500);
+  await hold(3);
   await page.mouse.click(W / 2, H / 2);
   await waitForPhase("accepted");
   beat("request");
@@ -108,21 +143,27 @@ try {
     }
   }
   beat("ready");
-  await page.waitForTimeout(4_000);
+  await hold(4);
 
   await page.locator('#overview-toggle').click();
   await page.waitForFunction(() => !window.__kubeaquarium?.diveMode);
-  await page.waitForTimeout(800);
+  await hold(.8);
   beat("closing");
-  await page.waitForTimeout(4_000);
+  await hold(4);
   assertNoUnsafeNetwork(violations);
   await verifyApiWebSocketBlocked(page, violations);
   if (errors.length) throw new Error(`Page errors: ${errors.join("\n")}`);
-} finally {
-  await context.close();
-  await browser.close();
-}
 
-await rename(recordedPath, output);
+  const encoded = path.join(rawDir, "capture.webm");
+  execFileSync("ffmpeg", [
+    "-loglevel", "error", "-framerate", String(fps), "-i", path.join(rawDir, "%d.jpg"),
+    "-pix_fmt", "yuv420p", "-c:v", "libvpx-vp9", "-row-mt", "1", "-threads", "4",
+    "-speed", "5", "-crf", "21", "-b:v", "0", encoded,
+  ]);
+  await copyFile(encoded, output);
+} finally {
+  await browser.close();
+  await rm(rawDir, { recursive: true });
+}
 await writeFile(beatsFile, `${JSON.stringify(beats, null, 2)}\n`);
 console.log(JSON.stringify({ video: output, beats }, null, 2));

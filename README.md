@@ -31,8 +31,9 @@ And when you really need to delete one — there's a submarine.
 
 `kubectl get pods` tells you *what* is running. kubeaquarium shows you *how it feels*: a healthy
 cluster is a calm blue school of whales; a bad deploy is a bubble full of red, twitching ones.
-Pod size maps to requested resources (or configured limits when requests are absent), not
-live CPU or memory consumption. It's a real observability tool wearing a game engine costume — filtering, live logs,
+Bigger whales use more CPU or memory. Each box on a whale represents one workload
+container, including sidecars. The detail panel identifies the source of the numbers.
+Explore the cluster with filtering, live logs,
 events and YAML included. Frame rate depends on workload, browser and hardware.
 
 ## Install
@@ -72,9 +73,24 @@ The public demo includes a branded social preview when sharing its link.
 
 Namespaces are rim-lit bubbles sized by both pod count and whale volume, with varied,
 deterministic spacing and room to navigate between them. Growing namespaces expand the
-layout when needed; ordinary updates preserve their positions. Whale size maps CPU and
-memory allocations separately onto a logarithmic scale, making large workloads stand
-out from small sidecars. These are configured resources, not live utilization. Status is color:
+layout when needed. Whale size combines CPU and memory on a fixed, nonlinear scale.
+A quarter of a CPU core and 256 MiB have equal weight. A busy CPU increases the
+size even when memory is already high. Click a whale to see it turn sideways, count
+its boxes and read the exact values in **Overview**.
+
+![Three pods at the same distance, from 100m CPU and 128 MiB with one container to 4 cores and 8 GiB with five containers](docs/screenshots/whale-scale.png)
+
+- **Measured usage** comes from the Kubernetes Metrics API. The watcher reads
+  `pods.metrics.k8s.io` every 30 seconds with your existing namespace and label
+  filters. Listing these metrics is optional. No RBAC changes are made.
+- **Requests / limits** appears when metrics are missing, incomplete or stale.
+  Each container contributes its CPU and memory requests, using limits for missing
+  values. Pod-level budgets take precedence. A dash indicates an unspecified value.
+- **Simulated** identifies demo data. Cargo counts include application containers
+  and native sidecars with `restartPolicy: Always`. One-shot init containers and
+  ephemeral debug containers are excluded in all modes.
+
+Whale color indicates status.
 
 | State | Visual |
 |---|---|
@@ -119,7 +135,7 @@ Select a marker or a result to inspect the same pod.
 
 Click any whale — it freezes in place and opens its dossier:
 
-- **Overview** — node, ready, restarts, cpu/mem requests, age
+- **Overview** — node, ready, restarts, container count, CPU, memory, data source, creation time
 - **Events** — last 200 cluster events, warnings highlighted
 - **YAML** — pod spec with `managedFields` stripped
 - **Logs** — live streaming (HTTP chunked), container picker, follow toggle
@@ -177,7 +193,7 @@ and observing its replacement. It can be skipped or restarted without accessing 
 │  └──────┬────────┘   └──────────────┘                │              │
 │         │            ┌──────────────┐                ▼              │
 │         └───────────▶│ pod ops API  │      Three.js renderer        │
-│    kubeconfig ctx    │ yaml/events/ │      one InstancedMesh,       │
+│    kubeconfig ctx    │ yaml/events/ │      instanced meshes,        │
 │                      │ logs/delete  │      boids sim, HUD           │
 │                      └──────────────┘                               │
 └─────────────────────────────────────────────────────────────────────┘
@@ -185,7 +201,7 @@ and observing its replacement. It can be skipped or restarted without accessing 
 
 - **`internal/k8s`** — a shared informer watches pods (optionally per-namespace with label
   selectors applied server-side) and projects each pod into a compact `PodView`: name, namespace,
-  phase, reason, readiness, node, and summed cpu/mem requests (falling back to limits).
+  phase, reason, readiness, node, container count, CPU, memory and the source of those values.
 - **`internal/server`** — on connect, a client gets one full snapshot, then incremental
   add/update/delete events and periodic snapshots over WebSocket. Slow clients are disconnected
   and reconnect with a fresh snapshot. Pod operations (YAML, events, chunked log streaming, delete) are plain HTTP.
@@ -196,8 +212,9 @@ and observing its replacement. It can be skipped or restarted without accessing 
 
 ## Rendering and performance
 
-The whole animal kingdom is **one `InstancedMesh`** — one draw call for up to 20k whales, with
-per-instance color for status tinting. From there, the tricks stack up:
+Up to 20,000 pods share two instanced body meshes and batches of cargo boxes. Nearby and focused whales use the
+detailed model. Smaller whales use a simplified silhouette. The simulation keeps
+offscreen pods active, and only visible instances are sent to the GPU.
 
 1. **Vertex-shader animation.** The tail wave is computed in the vertex shader from a `uTime`
    uniform and per-instance state. CPU simulation updates positions.
@@ -206,8 +223,8 @@ per-instance color for status tinting. From there, the tricks stack up:
    below 24 — it degrades gracefully to cheap bounded wandering.
 3. **One event flush per frame.** WebSocket deltas queue up and apply once per rAF tick, so a
    burst of 500 pod updates costs one reconcile pass, not 500.
-4. **Adaptive resolution.** Renderer pixel ratio steps down under sustained load and back up when
-   the scene calms down.
+4. **Adaptive resolution.** The WebGL canvas can scale down to 70% of the CSS width and height under
+   load. Resolution recovers when frame times improve. HUD text stays at native resolution.
 5. **Pooled everything.** Projectiles, explosion fragments, and bubbles live in fixed-size
    instanced pools with in-place compaction. Labels use bounded reusable DOM pools.
 6. **Label culling.** Pod labels are DOM nodes, so only the nearest few render, they're pooled and
@@ -219,7 +236,7 @@ per-instance color for status tinting. From there, the tricks stack up:
    5,000-pod cluster doesn't have to reach the browser to show you one team's workloads.
 
 Frame-time measurements use separate synthetic loads of 200, 1,200 and 2,500 pods.
-Current validation and limitations are indexed in
+Earlier validation and limitations are indexed in
 [`docs/validation/game-experience-2026-09-22.md`](docs/validation/game-experience-2026-09-22.md);
 older results in [`docs/benchmarks/`](docs/benchmarks/) describe their recorded revisions and hardware.
 

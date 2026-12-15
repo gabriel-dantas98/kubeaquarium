@@ -34,6 +34,9 @@ try {
     const settings = document.querySelector('.settings-panel');
     return document.getElementById('camera-settings')?.open && settings?.getBoundingClientRect().height;
   });
+  // The panel opens synchronously, but label placement runs on the next frame.
+  const nextLabelFrame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  await nextLabelFrame();
   const overlapsSettings = await page.evaluate(() => {
     const settings = document.querySelector('.settings-panel')?.getBoundingClientRect();
     if (!settings) return false;
@@ -47,6 +50,7 @@ try {
 
   await page.keyboard.press('Control+k');
   await page.waitForFunction(() => !document.getElementById('radar')?.classList.contains('hidden'));
+  await nextLabelFrame();
   const labelsWhileRadarOpen = await page.locator('.pod-label.visible, .namespace-label.visible').count();
   assert.equal(labelsWhileRadarOpen, 0, 'labels remained visible while the radar was open');
 

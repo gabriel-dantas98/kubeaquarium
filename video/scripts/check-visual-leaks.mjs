@@ -12,7 +12,7 @@ if (!Number.isInteger(cycles) || cycles < 1 || !Number.isInteger(count) || count
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const pods = Array.from({ length: count }, (_, index) => ({
   uid: `leak-${index}`, name: `leak-worker-${index}`, namespace: `leak-${index % 8}`, node: `node-${index % 3}`,
-  phase: 'Running', ready: true, restartCount: 0, reason: '', cpuMillis: 100, memMib: 128,
+  phase: 'Running', ready: true, restartCount: 0, reason: '', containerCount: index % 4 + 1, resourceSource: 'configured', cpuMillis: 100, memMib: 128,
   createdAt: '2026-09-14T00:00:00.000Z', controller: { apiVersion: 'apps/v1', kind: 'ReplicaSet', name: 'leak', uid: 'leak-controller' }, deletionTimestamp: '',
 }));
 

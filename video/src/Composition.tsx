@@ -8,11 +8,11 @@ export type Beat = { name: string; at: number };
 export const INTRO_SECONDS = timing.introSeconds;
 const ink = "#061c26", paper = "#edf0dc", mint = "#a8efbb", orange = "#ff9d62";
 const chapters: Record<string, { title: string; detail: string; section: number }> = {
-  overview: { title: "A living map of your cluster.", detail: "Whales are pods. Bubbles are namespaces. Explore the ocean between them.", section: 0 },
+  overview: { title: "A living map of your cluster.", detail: "Whales are pods. Look for the largest workloads in each namespace bubble.", section: 0 },
   filter: { title: "One namespace. A clearer view.", detail: "Isolate a workload without losing your bearings.", section: 0 },
   radar: { title: "Find it on the radar.", detail: "Select a workload. Follow its position through the ocean.", section: 0 },
   fleet: { title: "Choose your vessel.", detail: "Three vehicles. One ocean to explore.", section: 1 },
-  inspect: { title: "Every whale has a story.", detail: "Read pod status, resource usage and controller identity.", section: 1 },
+  inspect: { title: "Every whale has a story.", detail: "CPU and memory set its size. Each box represents one container.", section: 1 },
   dive: { title: "You have the helm.", detail: "Take the submarine down. Keep your selected pod in sight.", section: 1 },
   request: { title: "Request sent. Watch what follows.", detail: "Simulated termination accepted. Recovery is not yet confirmed.", section: 2 },
   absent: { title: "The original pod is gone.", detail: "Absence confirmed by the observed stream.", section: 2 },
